@@ -1,146 +1,128 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta charset="UTF-8">
-<title>Localização Interna - PINs coloridos</title>
-<style>
-  body { font-family: Arial, sans-serif; text-align: center; }
-  #mapContainer { position: relative; display: inline-block; margin-top: 20px; }
-  #map { max-width: 700px; cursor: crosshair; }
-  
-  /* PIN estilo bolinha */
-  .pin {
-    position: absolute;
-    width: 20px;
-    height: 20px;
-    background: red; /* será sobrescrito pelo JS */
-    border-radius: 50%; /* círculo perfeito */
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-  }
-  
-  #pinList { text-align: left; display: inline-block; margin-top: 15px; }
-</style>
+  <meta charset="UTF-8">
+  <title>Localização Interna</title>
+  <style>
+    #mapContainer {
+      position: relative;
+      display: inline-block;
+    }
+    .pin {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      transform: translate(-50%, -100%);
+      pointer-events: none;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    }
+  </style>
 </head>
 <body>
+  <div id="mapContainer">
+    <img id="map" src="planta.jpg">
+  </div>
 
-<h2>Localização Interna</h2>
+  <p id="link"></p>
 
-<img id="logo" src="logo.png" style="max-width:200px; margin-top: 20px;">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
-<div>
-  <label for="floor">Selecione o andar:</label>
-  <select id="floor">
-    <option value="">-- Escolha um andar --</option>
-    <option value="1">1º Andar</option>
-    <option value="2">2º Andar</option>
-    <option value="3">3º Andar</option>
-  </select>
-</div>
+  <script>
+    // =======================
+    // 1️⃣ Firebase Config
+    // =======================
+    const firebaseConfig = {
+      apiKey: "AIzaSyDFOFttFDpo_zjEyU2zCTIrEB2SYOB-9LU",
+      authDomain: "localizacaointerna.firebaseapp.com",
+      projectId: "localizacaointerna",
+      storageBucket: "localizacaointerna.appspot.com",
+      messagingSenderId: "650464747528",
+      appId: "1:650464747528:web:51d2b445c256bd751ab1bd"
+    };
 
-<div id="mapContainer" style="display:none;">
-  <img id="map">
-</div>
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
 
-<h3>Link compartilhável</h3>
-<p id="shareLink" style="font-family: monospace;"></p>
+    // =======================
+    // 2️⃣ Elementos
+    // =======================
+    const map = document.getElementById('map');
+    const mapContainer = document.getElementById('mapContainer');
+    const link = document.getElementById('link');
+    const colors = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22"];
 
-<h3>Locais marcados</h3>
-<ul id="pinList"></ul>
+    // =======================
+    // 3️⃣ Funções
+    // =======================
+    function placePin(x, y, color="#e74c3c") {
+      const rect = map.getBoundingClientRect();
+      const pin = document.createElement('div');
+      pin.className = 'pin';
+      pin.style.left = (x * rect.width) + "px";
+      pin.style.top = (y * rect.height) + "px";
+      pin.style.background = color;
+      mapContainer.appendChild(pin);
+    }
 
-<script>
-const map = document.getElementById('map');
-const mapContainer = document.getElementById('mapContainer');
-const floorSelect = document.getElementById('floor');
-const pinList = document.getElementById('pinList');
-const shareLink = document.getElementById('shareLink');
-const logo = document.getElementById('logo');
+    function listenPinsRealtime() {
+      db.collection("pins")
+        .orderBy("createdAt")
+        .onSnapshot(snapshot => {
+          mapContainer.querySelectorAll('.pin').forEach(p => p.remove()); // limpa pins antigos
+          snapshot.forEach(doc => {
+            const data = doc.data();
+            const color = colors[Math.floor(Math.random() * colors.length)];
+            placePin(data.x, data.y, color);
+          });
+        });
+    }
 
-const plantas = { 1: "planta_1.jpg", 2: "planta_2.jpg", 3: "planta_3.jpg" };
-const colors = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22"];
+    // =======================
+    // 4️⃣ Captura de parâmetros da URL
+    // =======================
+    const params = new URLSearchParams(window.location.search);
 
-let pins = [];
-let currentFloor = "";
+    // =======================
+    // 5️⃣ Evento clique no mapa
+    // =======================
+    map.addEventListener('click', (e) => {
+      const rect = map.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width;
+      const y = (e.clientY - rect.top) / rect.height;
 
-floorSelect.addEventListener('change', () => {
-  if (!floorSelect.value) return;
-  currentFloor = floorSelect.value;
-  map.src = plantas[currentFloor];
-  mapContainer.style.display = "inline-block";
-  logo.style.display = "none";
-  renderPins();
-});
+      const color = colors[Math.floor(Math.random() * colors.length)];
 
-function renderPins() {
-  document.querySelectorAll('.pin').forEach(p => p.remove());
-  const rect = map.getBoundingClientRect();
-  pins.filter(p => p.floor === currentFloor).forEach(p => {
-    const pin = document.createElement('div');
-    pin.className = 'pin';
-    pin.style.left = (p.x * rect.width) + "px";
-    pin.style.top = (p.y * rect.height) + "px";
-    pin.style.background = p.color;
-    mapContainer.appendChild(pin);
-  });
-  updatePinList();
-  generateShareLink();
-}
+      // Salvar no Firestore
+      db.collection("pins").add({
+        x,
+        y,
+        color,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
 
-map.addEventListener('click', (e) => {
-  if (!currentFloor) return;
-  const rect = map.getBoundingClientRect();
-  const x = (e.clientX - rect.left) / rect.width;
-  const y = (e.clientY - rect.top) / rect.height;
-  const name = prompt("Nome do local:") || "Sem nome";
-  const color = colors[pins.length % colors.length];
-  pins.push({ name, floor: currentFloor, x, y, color });
-  saveToStorage();
-  renderPins();
-});
+      // Link compartilhável para o último PIN
+      const url = `${window.location.origin}${window.location.pathname}?x=${x}&y=${y}`;
+      link.textContent = url;
+      link.style.fontFamily = "monospace";
+    });
 
-function updatePinList() {
-  pinList.innerHTML = "";
-  pins.filter(p => p.floor === currentFloor).forEach((p,i) => {
-    const item = document.createElement("li");
-    item.textContent = `${p.name} (x:${p.x.toFixed(2)}, y:${p.y.toFixed(2)})`;
-    pinList.appendChild(item);
-  });
-}
+    // =======================
+    // 6️⃣ Inicialização
+    // =======================
+    window.onload = () => {
+      // PIN da URL (opcional)
+      if (params.has('x') && params.has('y')) {
+        const x = parseFloat(params.get('x'));
+        const y = parseFloat(params.get('y'));
+        placePin(x, y, colors[Math.floor(Math.random() * colors.length)]);
+      }
 
-function generateShareLink() {
-  if (!pins.length) { shareLink.textContent=""; return; }
-  const id = saveToStorage();
-  const url = `${location.origin}${location.pathname}?loc=${id}`;
-  shareLink.textContent = url;
-}
-
-function saveToStorage() {
-  let id = localStorage.getItem("lastLocID");
-  if (!id) {
-    id = Math.random().toString(36).substring(2,8);
-    localStorage.setItem("lastLocID", id);
-  }
-  localStorage.setItem("loc_"+id, JSON.stringify(pins));
-  return id;
-}
-
-(function initFromURL() {
-  const params = new URLSearchParams(location.search);
-  if (!params.has("loc")) return;
-  const id = params.get("loc");
-  const data = localStorage.getItem("loc_"+id);
-  if (!data) return;
-  pins = JSON.parse(data);
-  const floors = pins.map(p=>p.floor);
-  currentFloor = floors[0];
-  floorSelect.value = currentFloor;
-  map.src = plantas[currentFloor];
-  mapContainer.style.display = "inline-block";
-  logo.style.display = "none";
-  map.onload = () => renderPins();
-})();
-</script>
-
+      // Escuta PINs em tempo real
+      listenPinsRealtime();
+    };
+  </script>
 </body>
 </html>
